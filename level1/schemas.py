@@ -1,0 +1,319 @@
+"""Pydantic v2 request and response schemas for Study Companion Level 1."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class SignupRequest(BaseModel):
+    """Account registration payload."""
+
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email_format(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        local, sep, domain = cleaned.partition("@")
+        if not sep or not local or "." not in domain or " " in cleaned:
+            raise ValueError("Please enter a valid email address.")
+        return cleaned
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Display name cannot be blank.")
+        return cleaned
+
+
+class LoginRequest(BaseModel):
+    """User login credentials payload."""
+
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class UserOut(BaseModel):
+    """Public user profile returned to authenticated clients."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email: str
+    display_name: str
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    """JWT access token response."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserOut
+
+
+class MessageResponse(BaseModel):
+    """Simple confirmation payload."""
+
+    detail: str
+
+
+class InputQualityResult(BaseModel):
+    """Structured LLM output for borderline input validation."""
+
+    is_valid_study_material: bool
+    reason: str = Field(max_length=300)
+
+
+class SectionDigest(BaseModel):
+    """Structured summary of one section of a long study source."""
+
+    index: int = 0
+    title: str = Field(min_length=1, max_length=150)
+    summary: str = Field(min_length=1, max_length=2000)
+    key_terms: list[str] = Field(default_factory=list, max_length=12)
+
+
+class DigestPayload(BaseModel):
+    """Cached study digest stored on long sources."""
+
+    overall_summary: str
+    key_concepts: list[str] = Field(default_factory=list)
+    sections: list[SectionDigest] = Field(default_factory=list)
+
+
+class SourceCreateRequest(BaseModel):
+    """Pasted text source submission payload."""
+
+    title: str = Field(default="", max_length=200)
+    raw_text: str
+
+
+class SourceSummaryOut(BaseModel):
+    """Source metadata and cached digest summary."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    title: str
+    source_type: str
+    char_count: int
+    estimated_tokens: int
+    strategy: str
+    digest_json: DigestPayload | None = None
+    created_at: datetime
+
+
+class SourceDetailOut(SourceSummaryOut):
+    """Full source payload including raw text."""
+
+    raw_text: str
+
+
+ChatMode = Literal["tutor", "feynman"]
+
+
+class ConversationCreateRequest(BaseModel):
+    """Create a conversation scoped to a study source."""
+
+    source_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(default="", max_length=200)
+    mode: ChatMode = "tutor"
+
+
+class ConversationUpdateRequest(BaseModel):
+    """Update conversation title or study mode."""
+
+    title: str | None = Field(default=None, max_length=200)
+    mode: ChatMode | None = None
+
+
+class MessageOut(BaseModel):
+    """Persisted chat message."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    conversation_id: str
+    role: str
+    mode: str
+    content: str
+    created_at: datetime
+
+
+class ConversationOut(BaseModel):
+    """Conversation metadata without full message history."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    source_id: str | None
+    title: str
+    mode: str
+    rolling_summary: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConversationDetailOut(ConversationOut):
+    """Conversation with ordered messages."""
+
+    messages: list[MessageOut] = Field(default_factory=list)
+
+
+class ChatMessageRequest(BaseModel):
+    """Student chat turn payload."""
+
+    content: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("content")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be blank.")
+        return cleaned
+
+
+class QuizQuestion(BaseModel):
+    """Single quiz question item."""
+
+    question: str = Field(min_length=3, max_length=600)
+    question_type: Literal["mcq", "short_answer"] = "mcq"
+    options: list[str] = Field(default_factory=list, max_length=6)
+    correct_answer: str = Field(min_length=1, max_length=400)
+    explanation: str = Field(min_length=1, max_length=600)
+
+
+class QuizPayload(BaseModel):
+    """Structured quiz output returned by the LLM and cached in artifacts."""
+
+    title: str = Field(min_length=1, max_length=200)
+    questions: list[QuizQuestion] = Field(min_length=1, max_length=15)
+
+
+class FlashcardItem(BaseModel):
+    """Single active-recall flashcard."""
+
+    front: str = Field(min_length=1, max_length=400)
+    back: str = Field(min_length=1, max_length=600)
+    hint: str = Field(default="", max_length=250)
+
+
+class FlashcardDeckPayload(BaseModel):
+    """Structured flashcard deck output returned by the LLM and cached in artifacts."""
+
+    title: str = Field(min_length=1, max_length=200)
+    cards: list[FlashcardItem] = Field(min_length=1, max_length=20)
+
+
+class StudyToolRequest(BaseModel):
+    """Request to generate a quiz or flashcard deck from a source."""
+
+    count: int = Field(default=5, ge=2, le=12)
+    topic: str = Field(default="", max_length=200)
+    conversation_id: str | None = Field(default=None, max_length=36)
+
+
+class ArtifactOut(BaseModel):
+    """Saved quiz or flashcard artifact response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    source_id: str
+    conversation_id: str | None = None
+    artifact_type: str
+    title: str
+    payload_json: dict
+    cached: bool = False
+    created_at: datetime
+
+
+class ChatTurnResponse(BaseModel):
+    """Result of one chat turn including persisted messages and fallback flag."""
+
+    conversation_id: str
+    mode: str
+    user_message: MessageOut
+    assistant_message: MessageOut
+    fallback_used: bool = False
+    rolling_summary: str = ""
+    artifact: ArtifactOut | None = None
+
+
+ExportFormat = Literal["md", "pdf", "docx"]
+ExportTargetType = Literal["conversation", "messages", "artifact"]
+ThemeType = Literal["light", "dark"]
+FontFamilyType = Literal["system", "lexend", "atkinson"]
+FontSizeType = Literal["sm", "md", "lg"]
+LineSpacingType = Literal["normal", "relaxed", "loose"]
+
+
+class ExportRequest(BaseModel):
+    """Export request for a conversation, selected messages, or an artifact."""
+
+    format: ExportFormat
+    target_type: ExportTargetType
+    conversation_id: str | None = Field(default=None, max_length=36)
+    message_ids: list[str] | None = Field(default=None, max_length=500)
+    artifact_id: str | None = Field(default=None, max_length=36)
+
+
+class UserSettingsOut(BaseModel):
+    """Combined user profile and accessibility/theme preferences."""
+
+    email: str
+    display_name: str
+    theme: ThemeType
+    font_family: FontFamilyType
+    font_size: FontSizeType
+    line_spacing: LineSpacingType
+    reduce_motion: bool
+
+
+class UserSettingsUpdateRequest(BaseModel):
+    """Partial update for profile display name and UI preferences."""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    theme: ThemeType | None = None
+    font_family: FontFamilyType | None = None
+    font_size: FontSizeType | None = None
+    line_spacing: LineSpacingType | None = None
+    reduce_motion: bool | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Display name cannot be blank.")
+        return cleaned
+
+
+class ChangePasswordRequest(BaseModel):
+    """Password change request requiring current password verification."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    """Account deletion confirmation payload."""
+
+    current_password: str = Field(min_length=1, max_length=128)
