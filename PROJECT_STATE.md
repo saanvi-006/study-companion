@@ -1,40 +1,35 @@
 # Study Companion — Project State
 
 - **Workspace**: `C:\Users\saanv\OneDrive\Desktop\study-companion`
-- **Current Level**: Level 2 (Document RAG) — **Backend Complete & Verified (Frontend Pending)**
-- **Last Completed Milestone**: Level 2 Milestones 1–5 complete (`level1/` untouched as baseline snapshot)
-- **Next Milestone**: Connect Lovable/Vite frontend to Level 2 (`http://127.0.0.1:8000`) or begin Level 3 Phase 0 (Plan) — *after user sign-off*
+- **Current Level**: Level 3 (Production RAG) — **All 7 Phases Implemented & Verified Locally (Frontend Integration Pending)**
+- **Last Completed Milestone**: Level 3 Phases 1–7 complete (`level1/` and `level2/` untouched on GitHub `main`)
+- **Next Milestone**: Push `level3/` to GitHub + connect external Lovable/Vite frontend + deploy on free-tier stack (Render/HF Spaces + Neon Postgres)
 
 ## Decisions Made
-- `level1/` remains completely untouched as a clean Level 1 baseline snapshot.
-- Level 2 uses **Gemini embeddings (`gemini-embedding-001`, 768-d, L2-normalized)** behind `LLMClient.embed()` with strict single-vector-space consistency checks (HTTP `409` + `POST /api/sources/{id}/reindex` on model/dim changes) and `sentence-transformers` noted as a future swappable fallback if rate limits ever become a blocker.
-- Swappable `VectorStore` ABC with **SQLite + NumPy** (`document_chunks.embedding_blob`) as Level 2 default (zero C++ wheels on Windows/Python 3.13, atomic deletes/cascades, easy upgrade to FAISS in Level 3).
-- Safe in-memory document extraction: `.pdf` (`pypdf`, encrypted/corrupt/scanned/page-cap checks), `.docx` (`python-docx`, headings + tables + zip-bomb guard), `.md` (heading tracking ignoring fenced code blocks), `.txt` (strict UTF-8).
-- Upload limits: `10 MB` max file, `150` PDF pages, `500,000` extracted chars, `500` max chunks per source.
-- Structure-aware chunking (`450` token target, `80` overlap) preserving exact PDF page numbers and DOCX/MD section headings.
-- Multi-doc RAG conversations via `conversation_sources` join table (`source_ids[]`, backwards-compatible with `source_id`), server-side `[C#]` & `[C1, C2]` citation verifier stripping hallucinated IDs, and citation appendices in MD/PDF/DOCX exports.
-- Carries forward Level 1's 5-model non-lite Gemini failover chain (`gemini-4-helium,gemini-3-flash-preview,gemini-3.8-flash,gemini-4-hydrogen,gemini-3.6-flash`), `LLMOverloadedError` (`"All models are overloaded..."`), `4096` output token budget, `EXACTLY {count}` prompts, and production `SECRET_KEY` startup guardrail.
+- `level1/` and `level2/` remain completely untouched as clean baseline snapshots pushed to `https://github.com/saanvi-006/study-companion`.
+- **Level 3 Phase 1**: DB-backed `FAISSVectorStore` (`faiss.IndexFlatIP`, ephemeral-disk safe) with automatic fallback to exact `SQLiteNumpyVectorStore` when Windows App Control blocks `_swigfaiss.pyd`; `BM25Okapi` + Reciprocal Rank Fusion (`k=60`) supporting `hybrid`/`vector`/`bm25`.
+- **Level 3 Phase 2**: Rule-gated `query_rewriter.py` (skips first turns & standalone queries; preserves original `<student_message>`) + `Reranker` ABC (`LexicalCoverageReranker` default, optional `LLMReranker`, `NoneReranker`).
+- **Level 3 Phase 3**: `groundedness.py` (`heuristic` default catching hallucinated numbers & low overlap with zero extra API calls; optional `llm` judge with heuristic fallback).
+- **Level 3 Phase 4**: Bounded `LangGraph` `StateGraph` (`rag/graph.py`) orchestrating intent classification, distress bypass, query rewrite retry (max 1), hybrid retrieve + rerank, generation, groundedness check, regeneration retry (max 1), and citation verification, returning `graph_trace`.
+- **Level 3 Phase 5**: SSE streaming (`POST /api/conversations/{id}/messages/stream`) emitting `status` → `token` → `done` (or `error`) with verified citations, groundedness, and persistence.
+- **Level 3 Phase 6**: Multi-stage `Dockerfile` (Linux enables native `faiss-cpu`), `.dockerignore`, and `docker-compose.yml` (FastAPI + Postgres 16 via `psycopg[binary]`).
+- **Level 3 Phase 7**: Gemini multimodal voice STT (`POST /api/voice/transcribe` & `POST /api/conversations/{id}/voice`, `10 MB` cap, 5-model failover); TTS runs free in browser via `window.speechSynthesis`.
 
 ## File Map
 - `README.md`, `.gitignore`, `PROJECT_STATE.md` — Root docs, ignores, and project memory.
-- `level1/` — Preserved Level 1 baseline (49 offline tests, live smoke PASS).
-- `level2/config.py`, `models.py`, `schemas.py`, `main.py`, `llm.py`, `auth.py`, `export.py` — Core app + `DocumentChunk` + `ConversationSource` + `GeminiClient.embed()` + citations.
-- `level2/rag/` — `extractors.py`, `chunker.py`, `vector_store.py`, `retriever.py`.
-- `level2/services/` — `sources.py` (paste + `/upload` + `/chunks` + `/reindex` + dedupe), `chat.py`, `study_tools.py`, `settings.py`.
-- `level2/prompts/*.md` — Version `2.0` citation-aware prompts with untrusted-data guards.
-- `level2/tests/` — 11 `test_*.py` suites (**62 offline tests**), `eval_retrieval.py`, live E2E `smoke_live.py`.
-- `level2/README.md` — Setup, architecture, testing, and reindexing guide.
-
-## Verification Status (2026-12-23)
-- `level2` `pytest -v`: **62 passed** (re-running after grouped citation regex fix).
-- `level2` `eval_retrieval.py`: **Hit@1: 6/6 (100.00%) | Hit@3: 6/6 (100.00%) | MRR: 1.000**.
-- `level2` `ruff check .` & `ruff format --check .`: **All checks passed; 39 files formatted**.
-- `level2` live `tests/smoke_live.py` (temp SQLite DB, real PDF + DOCX uploads + `gemini-embedding-001`): **PASS** across Signup, PDF/DOCX upload, chunk inspection, multi-doc Tutor chat (`gemini-3-flash-preview`, 3 verified citations across both files), 5-question Quiz (`gemini-3-flash-preview`), 5 Flashcards (`gemini-4-helium`), and Feynman Coach (`gemini-4-helium`, 3 verified citations).
+- `level1/` — Preserved Level 1 baseline (49 offline tests, pushed).
+- `level2/` — Preserved Level 2 Document RAG baseline (62 offline tests, pushed).
+- `level3/` — Production RAG backend: `config.py`, `models.py`, `schemas.py`, `main.py`, `llm.py`, `auth.py`, `export.py`, `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `README.md`.
+- `level3/rag/` — `extractors.py`, `chunker.py`, `vector_store.py`, `faiss_store.py`, `hybrid.py`, `query_rewriter.py`, `reranker.py`, `groundedness.py`, `retriever.py`, `graph.py`.
+- `level3/services/` — `sources.py`, `chat.py` (incl. `/messages/stream`), `study_tools.py`, `settings.py`, `voice.py`.
+- `level3/prompts/*.md` — 11 versioned prompts (`tutor`, `feynman_coach`, `quiz`, `flashcards`, `digest_section`, `input_quality`, `conversation_summary`, `query_rewrite`, `rerank`, `groundedness`, `audio_transcribe`).
+- `level3/tests/` — 17 `test_*.py` suites + `eval_retrieval.py` + `smoke_live.py`.
 
 ## Known Issues / Notes
-- On the free-tier Gemini API key, `gemini-3.8-flash` and `gemini-4-helium` intermittently return `503`/`504`; the 5-model failover chain automatically recovers on available models.
-- `level2/.env` has your copied `GEMINI_API_KEY` + a fresh separate 64-char `SECRET_KEY`.
-- `TestClient` emits a benign Starlette `httpx2` deprecation warning.
+- Windows App Control blocks `faiss-cpu`'s unsigned `_swigfaiss.pyd` DLL locally; Linux/Docker runs native FAISS `IndexFlatIP` automatically.
+- Run `uvicorn` without `--reload` inside OneDrive to avoid `WatchFiles` reloading on `.venv\` syncs.
+- Free-tier Gemini models (`gemini-3.8-flash`, `gemini-4-helium`) intermittently return `503`/`504`; the 5-model failover chain recovers automatically.
+- `level3/` is verified locally and not yet pushed to GitHub.
 
 ## Next Step
-- Connect your Lovable/Vite frontend to `level2` (`http://127.0.0.1:8000/docs`), or sign off on **Level 2 Gate** to begin **Level 3 Phase 0**.
+- Push `level3/` to GitHub when ready, connect the frontend, or deploy with `docker compose` / Render + Neon Postgres.

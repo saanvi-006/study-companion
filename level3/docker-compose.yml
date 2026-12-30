@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: study
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-study_dev_password}
+      POSTGRES_DB: study_companion
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U study -d study_companion"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?Set a strong random SECRET_KEY in your environment}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in your environment}
+      GEMINI_MODEL_FAST: ${GEMINI_MODEL_FAST:-gemini-3.8-flash}
+      GEMINI_MODEL_STRONG: ${GEMINI_MODEL_STRONG:-gemini-4-helium}
+      GEMINI_FALLBACK_MODELS: ${GEMINI_FALLBACK_MODELS:-gemini-4-helium,gemini-3-flash-preview,gemini-3.8-flash,gemini-4-hydrogen,gemini-3.6-flash}
+      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-001}
+      GEMINI_EMBED_DIM: ${GEMINI_EMBED_DIM:-768}
+      DATABASE_URL: postgresql+psycopg://study:${POSTGRES_PASSWORD:-study_dev_password}@postgres:5432/study_companion
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
+      VECTOR_STORE_BACKEND: faiss
+      RETRIEVAL_MODE: hybrid
+      RERANKER_MODE: lexical
+      GROUNDEDNESS_MODE: heuristic
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
